@@ -151,18 +151,30 @@ router.post("/forgot-password", async (req, res) => {
   }
 });
 
+
 // Reset Password Route
 router.post("/reset-password", async (req, res) => {
   const { token, newPassword } = req.body;
 
   try {
-    console.log("Reset Password Request Received:", { token });
+    console.log("Reset Password Request Received:", { token, newPassword });
 
-    // Find the reset token
+    // Find the reset token in the database
     const resetTokenEntry = await PasswordResetToken.findOne({ token });
     if (!resetTokenEntry) {
       console.log("Invalid or expired token:", token);
       return res.status(400).json({ message: "Invalid or expired token" });
+    }
+
+    // Check if token is expired (valid for 1 hour)
+    const tokenCreatedAt = new Date(resetTokenEntry.createdAt);
+    const now = new Date();
+    const diffInMinutes = (now - tokenCreatedAt) / (1000 * 60);
+
+    if (diffInMinutes > 60) {  // Token expired after 1 hour
+      console.log("Token expired:", token);
+      await PasswordResetToken.deleteOne({ token }); // Remove expired token
+      return res.status(400).json({ message: "Token has expired" });
     }
 
     // Find the user
@@ -172,15 +184,21 @@ router.post("/reset-password", async (req, res) => {
       return res.status(404).json({ message: "User not found" });
     }
 
-    // Update the user's password
-    await user.updatePassword(newPassword);
-    console.log("Password updated for user:", user.email);
+    // Hash the new password before saving
+    const salt = await bcrypt.genSalt(10);
+    const hashedPassword = await bcrypt.hash(newPassword, salt);
 
-    // Delete the reset token
+    // Update the user's password
+    user.password = hashedPassword;
+    await user.save();
+    console.log("Password updated successfully for user:", user.email);
+
+    // Delete the reset token after successful password reset
     await PasswordResetToken.deleteOne({ token });
     console.log("Reset token deleted:", token);
 
     res.status(200).json({ message: "Password reset successful" });
+
   } catch (error) {
     console.error("Reset Password Error:", error);
     res.status(500).json({ message: "Internal Server Error" });
