@@ -1,7 +1,9 @@
 const nodemailer = require("nodemailer");
 
 const transporter = nodemailer.createTransport({
-  service: "gmail", // Use your email service (e.g., Gmail, Outlook)
+  host: process.env.EMAIL_HOST, // Gmail SMTP
+  port: process.env.EMAIL_PORT, // 465 for SSL
+  secure: true, // Use SSL
   auth: {
     user: process.env.EMAIL_USER, // Your email address
     pass: process.env.EMAIL_PASSWORD, // Your email password or app password
