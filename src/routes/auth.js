@@ -156,23 +156,29 @@ router.post("/reset-password", async (req, res) => {
   const { token, newPassword } = req.body;
 
   try {
+    console.log("Reset Password Request Received:", { token });
+
     // Find the reset token
     const resetTokenEntry = await PasswordResetToken.findOne({ token });
     if (!resetTokenEntry) {
+      console.log("Invalid or expired token:", token);
       return res.status(400).json({ message: "Invalid or expired token" });
     }
 
     // Find the user
     const user = await User.findById(resetTokenEntry.userId);
     if (!user) {
+      console.log("User not found for token:", token);
       return res.status(404).json({ message: "User not found" });
     }
 
     // Update the user's password
     await user.updatePassword(newPassword);
+    console.log("Password updated for user:", user.email);
 
     // Delete the reset token
     await PasswordResetToken.deleteOne({ token });
+    console.log("Reset token deleted:", token);
 
     res.status(200).json({ message: "Password reset successful" });
   } catch (error) {
