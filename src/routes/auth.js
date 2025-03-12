@@ -159,32 +159,34 @@ router.post("/reset-password", async (req, res) => {
   try {
     console.log("Reset Password Request Received:", { token, newPassword });
 
-    // Find the reset token in the database
+    // Fetch the reset token from the database
     const resetTokenEntry = await PasswordResetToken.findOne({ token });
+
+    // Check if the token exists
     if (!resetTokenEntry) {
       console.log("Invalid or expired token:", token);
       return res.status(400).json({ message: "Invalid or expired token" });
     }
 
-    // Check if token is expired (valid for 1 hour)
-    const tokenCreatedAt = new Date(resetTokenEntry.createdAt);
-    const now = new Date();
-    const diffInMinutes = (now - tokenCreatedAt) / (1000 * 60);
+    // Fix for incorrect `createdAt` time zone issues
+    const tokenCreatedAt = new Date(resetTokenEntry.createdAt).getTime(); // Convert to timestamp
+    const now = new Date().getTime(); // Get current timestamp
 
-    if (diffInMinutes > 60) {  // Token expired after 1 hour
+    // Set token expiration time (1 hour = 3600000 ms)
+    if (now - tokenCreatedAt > 3600000) { // 1 hour expiry
       console.log("Token expired:", token);
-      await PasswordResetToken.deleteOne({ token }); // Remove expired token
+      await PasswordResetToken.deleteOne({ token }); // Delete expired token
       return res.status(400).json({ message: "Token has expired" });
     }
 
-    // Find the user
+    // Find the user associated with the token
     const user = await User.findById(resetTokenEntry.userId);
     if (!user) {
       console.log("User not found for token:", token);
       return res.status(404).json({ message: "User not found" });
     }
 
-    // Hash the new password before saving
+    // Hash the new password securely before saving
     const salt = await bcrypt.genSalt(10);
     const hashedPassword = await bcrypt.hash(newPassword, salt);
 
