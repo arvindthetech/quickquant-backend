@@ -13,7 +13,7 @@ const passwordResetTokenSchema = new mongoose.Schema({
   createdAt: {
     type: Date,
     default: Date.now,
-    expires: 3600, // Token expires after 1 hour
+    expires: 3600, // Token expires after 1 hour (3600 seconds)
   },
 });
 

@@ -137,6 +137,7 @@ router.post("/forgot-password", async (req, res) => {
     const resetTokenEntry = new PasswordResetToken({
       userId: user._id,
       token: resetToken,
+      createdAt: new Date(), // Explicitly set the current timestamp
     });
     await resetTokenEntry.save();
 
@@ -173,7 +174,7 @@ router.post("/reset-password", async (req, res) => {
     const now = new Date().getTime(); // Get current timestamp
 
     // Set token expiration time (1 hour = 3600000 ms)
-    if (now - tokenCreatedAt > 3600000) { // 1 hour expiry
+    if (now - tokenCreatedAt > 3600000) {
       console.log("Token expired:", token);
       await PasswordResetToken.deleteOne({ token }); // Delete expired token
       return res.status(400).json({ message: "Token has expired" });
@@ -200,7 +201,6 @@ router.post("/reset-password", async (req, res) => {
     console.log("Reset token deleted:", token);
 
     res.status(200).json({ message: "Password reset successful" });
-
   } catch (error) {
     console.error("Reset Password Error:", error);
     res.status(500).json({ message: "Internal Server Error" });
