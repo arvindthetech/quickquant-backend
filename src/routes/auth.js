@@ -13,23 +13,30 @@ const client = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 
 // Signup Route
 router.post("/signup", async (req, res) => {
-  const { name, email, password } = req.body;
+  const { name, email, password, education, targetExam } = req.body;
 
-  console.log("Signup Request Received:", { name, email, password });
+  console.log("Signup Request Received:", { name, email, education, targetExam });
 
   try {
+    // Check if the user already exists
     const existingUser = await User.findOne({ email });
     if (existingUser) {
       return res.status(400).json({ message: "User already exists. Please log in." });
     }
 
-    const user = new User({ name, email, password });
+    // Create a new user
+    const user = new User({ name, email, password, education, targetExam });
     await user.save();
 
+    // Generate a JWT token
     const token = jwt.sign({ userId: user._id }, process.env.JWT_SECRET, { expiresIn: "1h" });
 
     console.log("Signup Successful:", { userId: user._id, email });
-    res.status(201).json({ message: "Signup successful!", token, user: { id: user._id, name, email } });
+    res.status(201).json({
+      message: "Signup successful!",
+      token,
+      user: { id: user._id, name, email, education, targetExam },
+    });
   } catch (error) {
     console.error("Signup Error:", error);
     res.status(500).json({ message: "Internal Server Error" });
