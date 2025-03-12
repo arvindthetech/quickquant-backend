@@ -81,6 +81,9 @@ module.exports = router; */
 const express = require("express");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
+const crypto = require("crypto");
+const { sendPasswordResetEmail } = require("../utils/email");
+const PasswordResetToken = require("../models/PasswordResetToken");
 const { OAuth2Client } = require("google-auth-library");
 const User = require("../models/User");
 const auth = require("../middleware/auth");
@@ -193,6 +196,67 @@ router.get("/me", auth, async (req, res) => {
     res.status(200).json(user);
   } catch (error) {
     console.error("Fetch User Details Error:", error);
+    res.status(500).json({ message: "Internal Server Error" });
+  }
+});
+
+// Forgot Password Route
+router.post("/forgot-password", async (req, res) => {
+  const { email } = req.body;
+
+  try {
+    const user = await User.findOne({ email });
+    if (!user) {
+      return res.status(404).json({ message: "User not found" });
+    }
+
+    // Generate a reset token
+    const resetToken = crypto.randomBytes(20).toString("hex");
+
+    // Save the reset token to the database
+    const resetTokenEntry = new PasswordResetToken({
+      userId: user._id,
+      token: resetToken,
+    });
+    await resetTokenEntry.save();
+
+    // Send the reset link via email
+    const resetLink = `https://arvindthetech.github.io/quickquant/reset-password?token=${resetToken}`;
+    await sendPasswordResetEmail(email, resetLink);
+
+    res.status(200).json({ message: "Password reset email sent" });
+  } catch (error) {
+    console.error("Forgot Password Error:", error);
+    res.status(500).json({ message: "Internal Server Error" });
+  }
+});
+
+// Reset Password Route
+router.post("/reset-password", async (req, res) => {
+  const { token, newPassword } = req.body;
+
+  try {
+    // Find the reset token
+    const resetTokenEntry = await PasswordResetToken.findOne({ token });
+    if (!resetTokenEntry) {
+      return res.status(400).json({ message: "Invalid or expired token" });
+    }
+
+    // Find the user
+    const user = await User.findById(resetTokenEntry.userId);
+    if (!user) {
+      return res.status(404).json({ message: "User not found" });
+    }
+
+    // Update the user's password
+    await user.updatePassword(newPassword);
+
+    // Delete the reset token
+    await PasswordResetToken.deleteOne({ token });
+
+    res.status(200).json({ message: "Password reset successful" });
+  } catch (error) {
+    console.error("Reset Password Error:", error);
     res.status(500).json({ message: "Internal Server Error" });
   }
 });

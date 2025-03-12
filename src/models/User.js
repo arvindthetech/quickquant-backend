@@ -75,6 +75,17 @@ userSchema.pre("save", async function (next) {
   }
 });
 
+// Update the password
+userSchema.methods.updatePassword = async function (newPassword) {
+  try {
+    const salt = await bcrypt.genSalt(10);
+    this.password = await bcrypt.hash(newPassword, salt);
+    await this.save();
+  } catch (error) {
+    throw error;
+  }
+};
+
 // Compare the password
 userSchema.methods.comparePassword = async function (candidatePassword) {
   return await bcrypt.compare(candidatePassword, this.password);
