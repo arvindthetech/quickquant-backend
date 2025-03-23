@@ -1,25 +1,23 @@
 import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
 
-const passwordResetTokenSchema = new mongoose.Schema({
-  userId: {
-    type: mongoose.Schema.Types.ObjectId,
-    ref: 'User',
-    required: true,
+const passwordResetTokenSchema = new mongoose.Schema(
+  {
+    userId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      required: true,
+    },
+    token: {
+      type: String,
+      required: true,
+      unique: true, // Ensure token uniqueness
+    },
   },
-  token: {
-    type: String,
-    required: true,
-    unique: true, // Ensure token uniqueness
-  },
-  createdAt: {
-    type: Date,
-    default: Date.now,
-    expires: 3600, // TTL index: document expires after 1 hour
-  },
-});
+  { timestamps: true } // Automatically handles createdAt & updatedAt
+);
 
-// Ensure createdAt field has an index for TTL expiration
+// Add TTL index for automatic document expiration
 passwordResetTokenSchema.index({ createdAt: 1 }, { expireAfterSeconds: 3600 });
 
 // Middleware to hash token before saving
