@@ -1,5 +1,5 @@
-const mongoose = require("mongoose");
-const bcrypt = require("bcryptjs");
+import mongoose from 'mongoose';
+import bcrypt from 'bcryptjs';
 
 // User Schema
 const userSchema = new mongoose.Schema(
@@ -51,8 +51,8 @@ const userSchema = new mongoose.Schema(
 );
 
 // Hash the password before saving
-userSchema.pre("save", async function (next) {
-  if (!this.isModified("password")) return next();
+userSchema.pre('save', async function (next) {
+  if (!this.isModified('password')) return next();
 
   try {
     const salt = await bcrypt.genSalt(10);
@@ -92,5 +92,4 @@ userSchema.methods.compareResetToken = async function (candidateToken) {
   return await bcrypt.compare(candidateToken, this.resetPasswordToken);
 };
 
-module.exports = mongoose.model("User", userSchema);
-
+export default mongoose.model('User', userSchema);

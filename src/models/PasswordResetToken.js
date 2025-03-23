@@ -1,10 +1,10 @@
-const mongoose = require("mongoose");
-const bcrypt = require("bcryptjs");
+import mongoose from 'mongoose';
+import bcrypt from 'bcryptjs';
 
 const passwordResetTokenSchema = new mongoose.Schema({
   userId: {
     type: mongoose.Schema.Types.ObjectId,
-    ref: "User",
+    ref: 'User',
     required: true,
   },
   token: {
@@ -23,8 +23,8 @@ const passwordResetTokenSchema = new mongoose.Schema({
 passwordResetTokenSchema.index({ createdAt: 1 }, { expireAfterSeconds: 3600 });
 
 // Middleware to hash token before saving
-passwordResetTokenSchema.pre("save", async function (next) {
-  if (!this.isModified("token")) return next();
+passwordResetTokenSchema.pre('save', async function (next) {
+  if (!this.isModified('token')) return next();
 
   try {
     const salt = await bcrypt.genSalt(10);
@@ -40,4 +40,4 @@ passwordResetTokenSchema.methods.compareToken = async function (candidateToken) 
   return await bcrypt.compare(candidateToken, this.token);
 };
 
-module.exports = mongoose.model("PasswordResetToken", passwordResetTokenSchema);
+export default mongoose.model('PasswordResetToken', passwordResetTokenSchema);
