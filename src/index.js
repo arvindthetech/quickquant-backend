@@ -5,6 +5,8 @@ import cors from 'cors';
 import authRoutes from './routes/auth.js';
 import contactRoutes from './routes/contact.js';
 import progressRoutes from './routes/progress.js';
+import PasswordResetToken from './models/PasswordResetToken.js';
+import { getEmailTransportName } from './utils/email.js';
 
 dotenv.config();
 
@@ -36,9 +38,28 @@ app.use(
 
 app.use(express.json({ limit: '1mb' }));
 
+const cleanupLegacyIndexes = async () => {
+  try {
+    const indexes = await PasswordResetToken.collection.indexes();
+    const hasLegacyTokenIndex = indexes.some((idx) => idx.name === 'token_1');
+    if (hasLegacyTokenIndex) {
+      await PasswordResetToken.collection.dropIndex('token_1');
+      console.log('Dropped legacy passwordresettokens.token_1 index');
+    }
+  } catch (err) {
+    // Ignore NamespaceNotFound / IndexNotFound on fresh databases
+    if (err.code !== 26 && err.code !== 27) {
+      console.error('Legacy index cleanup warning:', err.message);
+    }
+  }
+};
+
 mongoose
   .connect(process.env.MONGO_URI)
-  .then(() => console.log('MongoDB connected'))
+  .then(async () => {
+    console.log('MongoDB connected');
+    await cleanupLegacyIndexes();
+  })
   .catch((err) => console.error('MongoDB connection error:', err));
 
 app.get('/', (req, res) => {
@@ -56,5 +77,5 @@ app.use((err, req, res, next) => {
 
 const PORT = process.env.PORT || 5000;
 app.listen(PORT, () => {
-  console.log(`Server is running on port ${PORT}`);
+  console.log(`Server is running on port ${PORT} (email transport: ${getEmailTransportName()})`);
 });

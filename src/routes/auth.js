@@ -232,6 +232,7 @@ router.put('/me', auth, async (req, res) => {
 // Forgot Password Route
 router.post('/forgot-password', async (req, res) => {
   const { email } = req.body;
+  let createdTokenHash = null;
   try {
     if (!email) {
       return res.status(400).json({ message: 'Email is required.' });
@@ -257,6 +258,7 @@ router.post('/forgot-password', async (req, res) => {
       tokenHash,
       expiresAt: new Date(Date.now() + 3600000),
     });
+    createdTokenHash = tokenHash;
 
     const resetLink = `${getFrontendBaseUrl()}/reset-password?token=${resetToken}`;
     await sendPasswordResetEmail(user.email, resetLink);
@@ -265,7 +267,23 @@ router.post('/forgot-password', async (req, res) => {
       message: 'If an account exists for that email, a password reset link has been sent.',
     });
   } catch (error) {
-    console.error('Forgot Password Error:', error);
+    if (createdTokenHash) {
+      await PasswordResetToken.deleteOne({ tokenHash: createdTokenHash }).catch(() => {});
+    }
+    console.error('Forgot Password Error:', {
+      code: error.code,
+      message: error.message,
+    });
+    if (error.code === 'EMAIL_NOT_CONFIGURED') {
+      return res.status(503).json({
+        message: 'Password reset email service is not configured yet. Please contact support.',
+      });
+    }
+    if (error.code === 'ETIMEDOUT' || error.code === 'ECONNREFUSED' || error.code === 'ENETUNREACH') {
+      return res.status(502).json({
+        message: 'Unable to send reset email right now (email server unreachable). Please try again later.',
+      });
+    }
     return res.status(500).json({ message: 'Something went wrong. Please try again later.' });
   }
 });
