@@ -1,66 +1,69 @@
 import nodemailer from 'nodemailer';
 import dotenv from 'dotenv';
 
-// Load environment variables
 dotenv.config();
 
-// Debug environment variables
-console.log('Email User:', process.env.EMAIL_USER);
-console.log('Email Password:', process.env.EMAIL_PASSWORD ? '***' : 'MISSING');
+const escapeHtml = (value = '') =>
+  String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 
-// Create a transporter object
-const transporter = nodemailer.createTransport({
-    host: 'smtp.gmail.com', // Gmail SMTP
-    port: 465, // 465 for SSL
-    secure: true, // Use SSL
+const createTransporter = () =>
+  nodemailer.createTransport({
+    host: 'smtp.gmail.com',
+    port: 465,
+    secure: true,
     auth: {
-        user: process.env.EMAIL_USER, // Your email address
-        pass: process.env.EMAIL_PASSWORD, // Your email password or app password
+      user: process.env.EMAIL_USER,
+      pass: process.env.EMAIL_PASSWORD,
     },
-    tls: {
-        rejectUnauthorized: false, // Prevents SSL errors (for development/testing)
-    },
-});
+  });
 
-// Function to send password reset email
 export const sendPasswordResetEmail = async (email, resetLink) => {
-    const mailOptions = {
-        from: process.env.EMAIL_USER, // Ensure this is correct
-        to: email,
-        subject: 'Password Reset Request',
-        html: `<p>You requested a password reset. Click the link below to reset your password:</p>
-               <p><a href="${resetLink}">Reset Password</a></p>
-               <p>If you didn't request this, please ignore this email.</p>`,
-    };
-    console.log('Sending email with options:', mailOptions); // Debug log
-    try {
-        const info = await transporter.sendMail(mailOptions);
-        console.log('Email sent successfully!', info);
-    } catch (error) {
-        console.error('Error sending email:', error);
-        throw error; // Re-throw the error to handle it in the route
-    }
+  const transporter = createTransporter();
+  const safeLink = escapeHtml(resetLink);
+
+  const mailOptions = {
+    from: process.env.EMAIL_USER,
+    to: email,
+    subject: 'Password Reset Request - QuickQuant',
+    html: `<p>You requested a password reset for your QuickQuant account.</p>
+           <p>Click the link below to reset your password (valid for 1 hour):</p>
+           <p><a href="${safeLink}">Reset Password</a></p>
+           <p>If you didn't request this, please ignore this email.</p>`,
+  };
+
+  await transporter.sendMail(mailOptions);
 };
 
-// Function to send contact form email
-export const sendContactEmail = async ({ name, email, subject, message, suggestion }) => {
-    const mailOptions = {
-        from: process.env.EMAIL_USER,
-        to: process.env.EMAIL_USER, 
-        subject: `New Contact Form Submission: ${subject}`,
-        html: `<p><strong>Name:</strong> ${name}</p>
-               <p><strong>Email:</strong> ${email}</p>
-               <p><strong>Subject:</strong> ${subject}</p>
-               <p><strong>Message:</strong></p>
-               <p>${message}</p>
-               ${suggestion ? `<p><strong>Suggestion:</strong> ${suggestion}</p>` : ''}`,
-    };
-    console.log('Sending contact email with options:', mailOptions); // Debug log
-    try {
-        const info = await transporter.sendMail(mailOptions);
-        console.log('Contact email sent successfully!', info);
-    } catch (error) {
-        console.error('Error sending contact email:', error);
-        throw error; // Re-throw the error to handle it in the route
-    }
+export const sendContactEmail = async ({
+  name,
+  email,
+  subject,
+  message,
+  suggestion,
+}) => {
+  const transporter = createTransporter();
+
+  const mailOptions = {
+    from: process.env.EMAIL_USER,
+    to: process.env.EMAIL_USER,
+    replyTo: email,
+    subject: `New Contact Form Submission: ${subject}`,
+    html: `<p><strong>Name:</strong> ${escapeHtml(name)}</p>
+           <p><strong>Email:</strong> ${escapeHtml(email)}</p>
+           <p><strong>Subject:</strong> ${escapeHtml(subject)}</p>
+           <p><strong>Message:</strong></p>
+           <p>${escapeHtml(message).replace(/\n/g, '<br>')}</p>
+           ${
+             suggestion
+               ? `<p><strong>Suggestion:</strong></p><p>${escapeHtml(suggestion).replace(/\n/g, '<br>')}</p>`
+               : ''
+           }`,
+  };
+
+  await transporter.sendMail(mailOptions);
 };

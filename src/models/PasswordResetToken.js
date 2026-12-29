@@ -1,5 +1,8 @@
 import mongoose from 'mongoose';
-import bcrypt from 'bcryptjs';
+import crypto from 'crypto';
+
+export const hashResetToken = (rawToken) =>
+  crypto.createHash('sha256').update(rawToken).digest('hex');
 
 const passwordResetTokenSchema = new mongoose.Schema(
   {
@@ -7,35 +10,23 @@ const passwordResetTokenSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
       required: true,
+      index: true,
     },
-    token: {
+    tokenHash: {
       type: String,
       required: true,
-      unique: true, // Ensure token uniqueness
+      unique: true,
+    },
+    expiresAt: {
+      type: Date,
+      required: true,
+      default: () => new Date(Date.now() + 3600000),
     },
   },
-  { timestamps: true } // Automatically handles createdAt & updatedAt
+  { timestamps: true }
 );
 
-// Add TTL index for automatic document expiration
-passwordResetTokenSchema.index({ createdAt: 1 }, { expireAfterSeconds: 3600 });
-
-// Middleware to hash token before saving
-passwordResetTokenSchema.pre('save', async function (next) {
-  if (!this.isModified('token')) return next();
-
-  try {
-    const salt = await bcrypt.genSalt(10);
-    this.token = await bcrypt.hash(this.token, salt);
-    next();
-  } catch (error) {
-    next(error);
-  }
-});
-
-// Method to compare tokens securely
-passwordResetTokenSchema.methods.compareToken = async function (candidateToken) {
-  return await bcrypt.compare(candidateToken, this.token);
-};
+// Automatically purge expired reset tokens from MongoDB.
+passwordResetTokenSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 
 export default mongoose.model('PasswordResetToken', passwordResetTokenSchema);

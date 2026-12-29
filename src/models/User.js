@@ -1,13 +1,13 @@
 import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
 
-// User Schema
 const userSchema = new mongoose.Schema(
   {
     name: {
       type: String,
       required: true,
       trim: true,
+      maxlength: 120,
     },
     email: {
       type: String,
@@ -15,7 +15,7 @@ const userSchema = new mongoose.Schema(
       unique: true,
       trim: true,
       lowercase: true,
-      index: true, // Index for faster queries
+      index: true,
     },
     password: {
       type: String,
@@ -23,73 +23,72 @@ const userSchema = new mongoose.Schema(
     education: {
       type: String,
       trim: true,
+      maxlength: 120,
     },
     targetExam: {
       type: String,
       trim: true,
+      maxlength: 120,
+    },
+    avatar: {
+      type: String,
+      trim: true,
+      maxlength: 500,
     },
     googleId: {
       type: String,
       unique: true,
-      sparse: true, // Allows null values for non-Google users
+      sparse: true,
     },
     isVerified: {
       type: Boolean,
-      default: false, // Email verification status
+      default: false,
     },
     verificationToken: {
-      type: String, // Token for email verification
+      type: String,
     },
     resetPasswordToken: {
-      type: String, // Hashed token for password reset
+      type: String,
     },
     resetPasswordExpires: {
-      type: Date, // Expiry time for password reset token
+      type: Date,
     },
   },
-  { timestamps: true } // Automatically handles createdAt & updatedAt
+  { timestamps: true }
 );
 
-// Hash the password before saving
+// Single source of truth for password hashing (never hash manually in routes).
 userSchema.pre('save', async function (next) {
-  if (!this.isModified('password')) return next();
+  if (!this.isModified('password') || !this.password) return next();
 
   try {
     const salt = await bcrypt.genSalt(10);
     this.password = await bcrypt.hash(this.password, salt);
-    next();
+    return next();
   } catch (error) {
     return next(error);
   }
 });
 
-// Compare the password
 userSchema.methods.comparePassword = async function (candidatePassword) {
-  return await bcrypt.compare(candidatePassword, this.password);
+  if (!this.password || !candidatePassword) return false;
+  return bcrypt.compare(candidatePassword, this.password);
 };
 
-// Update the password
 userSchema.methods.updatePassword = async function (newPassword) {
-  try {
-    const salt = await bcrypt.genSalt(10);
-    this.password = await bcrypt.hash(newPassword, salt);
-    await this.save();
-  } catch (error) {
-    throw error;
-  }
-};
-
-// Hash the reset password token before saving
-userSchema.methods.setResetPasswordToken = async function (token) {
-  const salt = await bcrypt.genSalt(10);
-  this.resetPasswordToken = await bcrypt.hash(token, salt);
-  this.resetPasswordExpires = Date.now() + 3600000; // Token valid for 1 hour
+  this.password = newPassword;
   await this.save();
 };
 
-// Compare the reset token securely
-userSchema.methods.compareResetToken = async function (candidateToken) {
-  return await bcrypt.compare(candidateToken, this.resetPasswordToken);
-};
+export const serializeUser = (user) => ({
+  id: user._id,
+  name: user.name,
+  email: user.email,
+  education: user.education || '',
+  targetExam: user.targetExam || '',
+  avatar: user.avatar || '',
+  isVerified: Boolean(user.isVerified),
+  createdAt: user.createdAt,
+});
 
 export default mongoose.model('User', userSchema);

@@ -3,52 +3,57 @@ import express from 'express';
 import mongoose from 'mongoose';
 import cors from 'cors';
 import authRoutes from './routes/auth.js';
-import contactRoutes from './routes/contact.js'; // Import the contact routes
+import contactRoutes from './routes/contact.js';
+import progressRoutes from './routes/progress.js';
 
-// Load environment variables
 dotenv.config();
 
-// Check for required environment variables
 if (!process.env.MONGO_URI) {
   console.error('ERROR: MONGO_URI is not defined in .env');
   process.exit(1);
 }
+if (!process.env.JWT_SECRET) {
+  console.error('ERROR: JWT_SECRET is not defined in .env');
+  process.exit(1);
+}
 
-// Initialize Express app
 const app = express();
 
-// CORS Middleware
-app.use(cors({
-  origin: ['http://localhost:3000', 'https://arvindthetech.github.io'],
-  methods: ['GET', 'POST', 'PUT', 'DELETE'],
-  allowedHeaders: ['Content-Type', 'Authorization'],
-}));
+const allowedOrigins = [
+  'http://localhost:3000',
+  'http://localhost:5173',
+  'https://arvindthetech.github.io',
+  ...(process.env.FRONTEND_ORIGIN ? [process.env.FRONTEND_ORIGIN] : []),
+];
 
-// Middleware
-app.use(express.json()); // Parse JSON request bodies
+app.use(
+  cors({
+    origin: allowedOrigins,
+    methods: ['GET', 'POST', 'PUT', 'DELETE'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
+  })
+);
 
-// MongoDB Connection
+app.use(express.json({ limit: '1mb' }));
+
 mongoose
-  .connect(process.env.MONGO_URI) // Remove deprecated options
+  .connect(process.env.MONGO_URI)
   .then(() => console.log('MongoDB connected'))
   .catch((err) => console.error('MongoDB connection error:', err));
 
-// Basic Route
 app.get('/', (req, res) => {
   res.send('QuickQuant Backend is running!');
 });
 
-// API Routes
-app.use('/api/auth', authRoutes); // Auth routes
-app.use('/api', contactRoutes); // Contact routes
+app.use('/api/auth', authRoutes);
+app.use('/api/progress', progressRoutes);
+app.use('/api', contactRoutes);
 
-// Global Error Handling
 app.use((err, req, res, next) => {
   console.error('Internal Server Error:', err);
   res.status(500).json({ error: 'Internal Server Error' });
 });
 
-// Start the Server
 const PORT = process.env.PORT || 5000;
 app.listen(PORT, () => {
   console.log(`Server is running on port ${PORT}`);

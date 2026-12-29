@@ -1,228 +1,314 @@
 import express from 'express';
-import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import { OAuth2Client } from 'google-auth-library';
 import { sendPasswordResetEmail } from '../utils/email.js';
-import PasswordResetToken from '../models/PasswordResetToken.js';
-import User from '../models/User.js';
+import PasswordResetToken, { hashResetToken } from '../models/PasswordResetToken.js';
+import User, { serializeUser } from '../models/User.js';
 import auth from '../middleware/auth.js';
 
 const router = express.Router();
-const client = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
+const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
+
+const PRESET_AVATARS = new Set([
+  'male1',
+  'male2',
+  'male3',
+  'female1',
+  'female2',
+  'female3',
+]);
+
+const isValidAvatar = (value) => {
+  if (!value) return true;
+  if (PRESET_AVATARS.has(value)) return true;
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+};
+
+const signToken = (userId, rememberMe = true) =>
+  jwt.sign({ userId }, process.env.JWT_SECRET, {
+    expiresIn: rememberMe ? '30d' : '1d',
+  });
+
+const getFrontendBaseUrl = () =>
+  (process.env.FRONTEND_URL || 'https://arvindthetech.github.io/quickquant').replace(
+    /\/+$/,
+    ''
+  );
 
 // Signup Route
 router.post('/signup', async (req, res) => {
-    const { name, email, password, education, targetExam } = req.body;
-    console.log('Signup Request Received:', { name, email, education, targetExam });
-    try {
-        // Check if the user already exists
-        const existingUser = await User.findOne({ email });
-        if (existingUser) {
-            return res.status(400).json({ message: 'User already exists. Please log in.' });
-        }
-
-        // Hash the password before saving
-        const salt = await bcrypt.genSalt(10);
-        const hashedPassword = await bcrypt.hash(password, salt);
-
-        // Create and save new user
-        const user = new User({ name, email, password: hashedPassword, education, targetExam });
-        await user.save();
-
-        // Generate JWT token
-        const token = jwt.sign({ userId: user._id }, process.env.JWT_SECRET, { expiresIn: '1h' });
-
-        console.log('Signup Successful:', { userId: user._id, email });
-        res.status(201).json({
-            message: 'Signup successful!',
-            token,
-            user: { id: user._id, name, email, education, targetExam },
-        });
-    } catch (error) {
-        console.error('Signup Error:', error);
-        res.status(500).json({ message: 'Internal Server Error' });
+  const { name, email, password, education, targetExam, rememberMe = true } = req.body;
+  try {
+    if (!name || !email || !password) {
+      return res.status(400).json({ message: 'Name, email, and password are required.' });
     }
+    if (String(password).length < 8) {
+      return res.status(400).json({ message: 'Password must be at least 8 characters long.' });
+    }
+
+    const normalizedEmail = String(email).trim().toLowerCase();
+    const existingUser = await User.findOne({ email: normalizedEmail });
+    if (existingUser) {
+      return res.status(400).json({ message: 'User already exists. Please log in.' });
+    }
+
+    // Password is hashed automatically by User pre('save') hook.
+    const user = new User({
+      name: String(name).trim(),
+      email: normalizedEmail,
+      password: String(password),
+      education: education ? String(education).trim() : '',
+      targetExam: targetExam ? String(targetExam).trim() : '',
+    });
+    await user.save();
+
+    const token = signToken(user._id, Boolean(rememberMe));
+    return res.status(201).json({
+      message: 'Signup successful!',
+      token,
+      user: serializeUser(user),
+    });
+  } catch (error) {
+    console.error('Signup Error:', error);
+    return res.status(500).json({ message: 'Internal Server Error' });
+  }
 });
 
 // Login Route
 router.post('/login', async (req, res) => {
-    const { email, password } = req.body;
-    console.log('Login Request Received:', { email });
-    try {
-        const user = await User.findOne({ email });
-        if (!user) {
-            return res.status(400).json({ message: 'Invalid credentials' });
-        }
-
-        const isMatch = await bcrypt.compare(password, user.password);
-        if (!isMatch) {
-            return res.status(400).json({ message: 'Invalid credentials' });
-        }
-
-        const token = jwt.sign({ userId: user._id }, process.env.JWT_SECRET, { expiresIn: '1h' });
-
-        console.log('Login Successful:', { userId: user._id, email });
-        res.status(200).json({
-            message: 'Login successful!',
-            token,
-            user: { id: user._id, name: user.name, email },
-        });
-    } catch (error) {
-        console.error('Login Error:', error);
-        res.status(500).json({ message: 'Internal Server Error' });
+  const { email, password, rememberMe = true } = req.body;
+  try {
+    if (!email || !password) {
+      return res.status(400).json({ message: 'Email and password are required.' });
     }
+
+    const normalizedEmail = String(email).trim().toLowerCase();
+    const user = await User.findOne({ email: normalizedEmail });
+    if (!user) {
+      return res.status(400).json({ message: 'Invalid credentials' });
+    }
+    if (!user.password) {
+      return res.status(400).json({
+        message: 'This account uses Google Sign-In. Please continue with Google.',
+      });
+    }
+
+    const isMatch = await user.comparePassword(String(password));
+    if (!isMatch) {
+      return res.status(400).json({ message: 'Invalid credentials' });
+    }
+
+    const token = signToken(user._id, Boolean(rememberMe));
+    return res.status(200).json({
+      message: 'Login successful!',
+      token,
+      user: serializeUser(user),
+    });
+  } catch (error) {
+    console.error('Login Error:', error);
+    return res.status(500).json({ message: 'Internal Server Error' });
+  }
 });
 
 // Google OAuth Route
 router.post('/google', async (req, res) => {
-    const { credential } = req.body;
-    try {
-        // Verify Google ID token
-        const ticket = await client.verifyIdToken({
-            idToken: credential,
-            audience: process.env.GOOGLE_CLIENT_ID,
-        });
-
-        const payload = ticket.getPayload();
-        const { sub: googleId, email, name, picture } = payload;
-
-        // Check if the user exists
-        let user = await User.findOne({ $or: [{ googleId }, { email }] });
-
-        if (!user) {
-            // Create a new user if they don't exist
-            user = new User({
-                name,
-                email,
-                googleId,
-                avatar: picture,
-                targetExam: 'Not specified',
-                education: 'Not specified',
-            });
-            await user.save();
-        } else {
-            // Link Google account and update avatar if missing
-            if (!user.googleId) user.googleId = googleId;
-            if (!user.avatar) user.avatar = picture;
-            await user.save();
-        }
-
-        // Generate JWT token
-        const token = jwt.sign({ userId: user._id }, process.env.JWT_SECRET, { expiresIn: '7d' });
-
-        console.log('Google Login Successful:', { userId: user._id, email });
-        res.status(200).json({
-            message: 'Google login successful!',
-            token,
-            user: {
-                id: user._id,
-                name: user.name,
-                email: user.email,
-                avatar: user.avatar,
-                targetExam: user.targetExam,
-                education: user.education,
-            },
-        });
-    } catch (error) {
-        console.error('Google Login Error:', error);
-        res.status(500).json({ message: 'Google login failed' });
+  const { credential } = req.body;
+  try {
+    if (!credential) {
+      return res.status(400).json({ message: 'Google credential is required.' });
     }
+
+    const ticket = await googleClient.verifyIdToken({
+      idToken: credential,
+      audience: process.env.GOOGLE_CLIENT_ID,
+    });
+
+    const payload = ticket.getPayload();
+    const { sub: googleId, email, name, picture } = payload;
+    const normalizedEmail = String(email).trim().toLowerCase();
+
+    let user = await User.findOne({ $or: [{ googleId }, { email: normalizedEmail }] });
+
+    if (!user) {
+      user = new User({
+        name,
+        email: normalizedEmail,
+        googleId,
+        avatar: picture || '',
+        targetExam: '',
+        education: '',
+        isVerified: true,
+      });
+      await user.save();
+    } else {
+      let changed = false;
+      if (!user.googleId) {
+        user.googleId = googleId;
+        changed = true;
+      }
+      if (!user.avatar && picture) {
+        user.avatar = picture;
+        changed = true;
+      }
+      if (changed) {
+        await user.save();
+      }
+    }
+
+    const token = signToken(user._id, true);
+    return res.status(200).json({
+      message: 'Google login successful!',
+      token,
+      user: serializeUser(user),
+    });
+  } catch (error) {
+    console.error('Google Login Error:', error);
+    return res.status(500).json({ message: 'Google login failed' });
+  }
 });
 
-// Me Route
+// Get Current User
 router.get('/me', auth, async (req, res) => {
-    try {
-        const user = await User.findById(req.userId).select('-password');
-        if (!user) {
-            return res.status(404).json({ message: 'User not found' });
-        }
-
-        res.status(200).json(user);
-    } catch (error) {
-        console.error('Fetch User Details Error:', error);
-        res.status(500).json({ message: 'Internal Server Error' });
+  try {
+    const user = await User.findById(req.userId);
+    if (!user) {
+      return res.status(404).json({ message: 'User not found' });
     }
+    return res.status(200).json(serializeUser(user));
+  } catch (error) {
+    console.error('Fetch User Details Error:', error);
+    return res.status(500).json({ message: 'Internal Server Error' });
+  }
+});
+
+// Update Current User Profile
+router.put('/me', auth, async (req, res) => {
+  try {
+    const user = await User.findById(req.userId);
+    if (!user) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+
+    const { name, education, targetExam, avatar } = req.body;
+
+    if (name !== undefined) {
+      const trimmedName = String(name).trim();
+      if (!trimmedName) {
+        return res.status(400).json({ message: 'Name cannot be empty.' });
+      }
+      user.name = trimmedName.slice(0, 120);
+    }
+    if (education !== undefined) {
+      user.education = String(education).trim().slice(0, 120);
+    }
+    if (targetExam !== undefined) {
+      user.targetExam = String(targetExam).trim().slice(0, 120);
+    }
+    if (avatar !== undefined) {
+      const trimmedAvatar = String(avatar).trim();
+      if (!isValidAvatar(trimmedAvatar)) {
+        return res.status(400).json({ message: 'Invalid avatar value.' });
+      }
+      user.avatar = trimmedAvatar;
+    }
+
+    await user.save();
+    return res.status(200).json({
+      message: 'Profile updated successfully!',
+      user: serializeUser(user),
+    });
+  } catch (error) {
+    console.error('Update Profile Error:', error);
+    return res.status(500).json({ message: 'Internal Server Error' });
+  }
 });
 
 // Forgot Password Route
 router.post('/forgot-password', async (req, res) => {
-    const { email } = req.body;
-    try {
-        console.log('Forgot Password Request Received:', { email });
-
-        // Check if the user exists
-        const user = await User.findOne({ email: email.trim() });
-        if (!user) {
-            console.log('User not found:', email);
-            return res.status(404).json({ message: 'User not found' });
-        }
-
-        // Delete old reset tokens
-        await PasswordResetToken.deleteMany({ userId: user._id });
-
-        // Generate a reset token and hash it
-        const resetToken = crypto.randomBytes(20).toString('hex');
-        const salt = await bcrypt.genSalt(10);
-        const hashedResetToken = await bcrypt.hash(resetToken, salt);
-        console.log('Reset Token Generated:', resetToken);
-
-        // Save hashed reset token
-        const resetTokenEntry = new PasswordResetToken({
-            userId: user._id,
-            token: hashedResetToken,
-        });
-        await resetTokenEntry.save();
-        console.log('Reset Token Saved:', resetTokenEntry);
-
-        // Send reset password email
-        const resetLink = `${req.protocol}://${req.get('host')}/reset-password?token=${resetToken}`; // Use dynamic host
-        console.log('Reset Link:', resetLink);
-
-        await sendPasswordResetEmail(email, resetLink);
-        console.log('Password Reset Email Sent');
-
-        res.status(200).json({ message: 'Password reset email sent' });
-    } catch (error) {
-        console.error('Forgot Password Error:', error);
-        res.status(500).json({ message: 'Something went wrong. Please try again later.' });
+  const { email } = req.body;
+  try {
+    if (!email) {
+      return res.status(400).json({ message: 'Email is required.' });
     }
+
+    const normalizedEmail = String(email).trim().toLowerCase();
+    const user = await User.findOne({ email: normalizedEmail });
+
+    // Return a generic 200 response to avoid disclosing whether an email is registered.
+    if (!user) {
+      return res.status(200).json({
+        message: 'If an account exists for that email, a password reset link has been sent.',
+      });
+    }
+
+    await PasswordResetToken.deleteMany({ userId: user._id });
+
+    const resetToken = crypto.randomBytes(32).toString('hex');
+    const tokenHash = hashResetToken(resetToken);
+
+    await PasswordResetToken.create({
+      userId: user._id,
+      tokenHash,
+      expiresAt: new Date(Date.now() + 3600000),
+    });
+
+    const resetLink = `${getFrontendBaseUrl()}/reset-password?token=${resetToken}`;
+    await sendPasswordResetEmail(user.email, resetLink);
+
+    return res.status(200).json({
+      message: 'If an account exists for that email, a password reset link has been sent.',
+    });
+  } catch (error) {
+    console.error('Forgot Password Error:', error);
+    return res.status(500).json({ message: 'Something went wrong. Please try again later.' });
+  }
 });
 
 // Reset Password Route
 router.post('/reset-password', async (req, res) => {
-    const { token, newPassword } = req.body;
-    try {
-        const resetTokenEntry = await PasswordResetToken.findOne({ token });
-
-        if (!resetTokenEntry) {
-            return res.status(400).json({ message: 'Invalid or expired token' });
-        }
-
-        // Token expiration check (1 hour)
-        if (Date.now() - resetTokenEntry.createdAt.getTime() > 3600000) {
-            await PasswordResetToken.deleteOne({ token });
-            return res.status(400).json({ message: 'Token has expired' });
-        }
-
-        const user = await User.findById(resetTokenEntry.userId);
-        if (!user) {
-            return res.status(404).json({ message: 'User not found' });
-        }
-
-        // Hash the new password before saving
-        const hashedPassword = await bcrypt.hash(newPassword, 10);
-        user.password = hashedPassword;
-        await user.save();
-
-        // Delete the reset token
-        await PasswordResetToken.deleteOne({ token });
-
-        res.status(200).json({ message: 'Password reset successful' });
-    } catch (error) {
-        console.error('Reset Password Error:', error);
-        res.status(500).json({ message: 'Internal Server Error' });
+  const { token, newPassword } = req.body;
+  try {
+    if (!token || !newPassword) {
+      return res.status(400).json({ message: 'Token and new password are required.' });
     }
+    if (String(newPassword).length < 8) {
+      return res.status(400).json({ message: 'Password must be at least 8 characters long.' });
+    }
+
+    const tokenHash = hashResetToken(String(token));
+    const resetTokenEntry = await PasswordResetToken.findOne({ tokenHash });
+
+    if (!resetTokenEntry) {
+      return res.status(400).json({ message: 'Invalid or expired token.' });
+    }
+
+    if (resetTokenEntry.expiresAt.getTime() < Date.now()) {
+      await PasswordResetToken.deleteOne({ _id: resetTokenEntry._id });
+      return res.status(400).json({ message: 'Token has expired.' });
+    }
+
+    const user = await User.findById(resetTokenEntry.userId);
+    if (!user) {
+      return res.status(404).json({ message: 'User not found.' });
+    }
+
+    // Password is hashed automatically by User pre('save') hook.
+    user.password = String(newPassword);
+    await user.save();
+
+    await PasswordResetToken.deleteMany({ userId: user._id });
+
+    return res.status(200).json({ message: 'Password reset successful!' });
+  } catch (error) {
+    console.error('Reset Password Error:', error);
+    return res.status(500).json({ message: 'Internal Server Error' });
+  }
 });
 
 export default router;
