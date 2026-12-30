@@ -93,7 +93,7 @@ export const buildProgressSummary = (attempts) => {
         lastAttemptAt: topic.lastAttemptAt,
       };
     }),
-    recentAttempts: attempts.slice(0, 20).map((item) => ({
+    recentAttempts: attempts.slice(0, 100).map((item) => ({
       id: item.clientId || String(item._id),
       topicId: item.topicId,
       topicTitle: item.topicTitle,

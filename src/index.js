@@ -5,6 +5,7 @@ import cors from 'cors';
 import authRoutes from './routes/auth.js';
 import contactRoutes from './routes/contact.js';
 import progressRoutes from './routes/progress.js';
+import leaderboardRoutes from './routes/leaderboard.js';
 import PasswordResetToken from './models/PasswordResetToken.js';
 import { getEmailTransportName } from './utils/email.js';
 
@@ -68,6 +69,7 @@ app.get('/', (req, res) => {
 
 app.use('/api/auth', authRoutes);
 app.use('/api/progress', progressRoutes);
+app.use('/api/leaderboard', leaderboardRoutes);
 app.use('/api', contactRoutes);
 
 app.use((err, req, res, next) => {

@@ -63,6 +63,7 @@ const quizAttemptSchema = new mongoose.Schema(
 );
 
 quizAttemptSchema.index({ userId: 1, attemptedAt: -1 });
+quizAttemptSchema.index({ attemptedAt: -1, topicId: 1 });
 quizAttemptSchema.index(
   { userId: 1, clientId: 1 },
   { unique: true, partialFilterExpression: { clientId: { $type: 'string' } } }
